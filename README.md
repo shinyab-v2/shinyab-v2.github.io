@@ -4,7 +4,7 @@ GitHub Pages 기반의 개인 프로젝트·학습 링크 허브입니다.
 
 ## 간략 주소
 
-- `/investment/` — Investment Workstation
+- `/investment/` — Investment Workstation v2.0
 - `/vocab/` — Vocab English
 - `/english/` — Daily English 전체 자료, 모바일 자율학습, PC Advanced Voice 리뷰와 개인 단어장
 - `/ai/` — AI 전문 개발 커리큘럼과 날짜별 전체 학습 자료
