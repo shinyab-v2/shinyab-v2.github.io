@@ -6,9 +6,9 @@
     "status": "active"
   },
   "investment": {
-    "title": "Investment Workstation",
+    "title": "Investment Workstation v2.0",
     "path": "/investment/",
-    "targetUrl": "https://script.google.com/macros/s/AKfycbxUcy7ZEMObm-p1E9f1ght8c1IMGmtvkk2xV83bJlQRsXdB3rF92fQVGQWjp9K6Cfyk/exec",
+    "targetUrl": "https://script.google.com/macros/s/AKfycby8L2h9SDjKQ3Ur8IWqRlubsYRT43eIwtsQ2QnsEy9MzjvNTNOIH1TZRx12rJ-95lIPtA/exec",
     "status": "active",
     "requiresGoogleAuthentication": true
   },
