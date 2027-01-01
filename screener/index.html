@@ -198,6 +198,7 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
   .filter-bar{grid-template-columns:1fr}
   .ret-strip{grid-template-columns:repeat(4,auto)}
 }
+  .score-sort { background: transparent; color: inherit; font: inherit; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -277,7 +278,9 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
         <select id="fSort">
           <option value="priority">신규 · 종합점수순</option>
           <option value="invDesc">투자 점수 높은순</option>
+          <option value="invAsc">투자 점수 낮은순</option>
           <option value="chartDesc">차트 점수 높은순</option>
+          <option value="chartAsc">차트 점수 낮은순</option>
           <option value="streakDesc">연속일 긴순</option>
           <option value="firstAsc">최초 선정일순</option>
           <option value="ret6mDesc">6개월 수익률순</option>
@@ -297,14 +300,15 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
             <thead>
               <tr>
                 <th>기업 · SA 링크</th>
+                <th>섹터</th>
                 <th>상태</th>
                 <th>최초 선정일</th>
                 <th class="num">연속일</th>
                 <th class="num">종가</th>
                 <th class="num">기간별 수익률 (필수 5 · 참고 10D/5D)</th>
                 <th>추세 차트 (200D)</th>
-                <th class="num">투자 점수</th>
-                <th class="num">차트 점수</th>
+                <th class="num"><button type="button" class="score-sort" data-score="inv">투자 점수 <span aria-hidden="true">↕</span></button></th>
+                <th class="num"><button type="button" class="score-sort" data-score="chart">차트 점수 <span aria-hidden="true">↕</span></button></th>
               </tr>
             </thead>
             <tbody id="screenerBody"></tbody>
@@ -522,8 +526,11 @@ function filteredItems() {
   });
   const prio = { NEW: 3, RE_ENTERED: 2, ACTIVE: 1 };
   list.sort((a, b) => {
-    if (state.sort === 'invDesc') return b.invScore - a.invScore;
-    if (state.sort === 'chartDesc') return b.chartScore - a.chartScore;
+    const field = { invDesc:'invScore', invAsc:'invScore', chartDesc:'chartScore', chartAsc:'chartScore' }[state.sort];
+    if (field) {
+      if (a[field] == null || b[field] == null) return Number(a[field] == null) - Number(b[field] == null);
+      return state.sort.endsWith('Asc') ? a[field] - b[field] : b[field] - a[field];
+    }
     if (state.sort === 'streakDesc') return b.streak - a.streak;
     if (state.sort === 'firstAsc') return a.firstDate.localeCompare(b.firstDate);
     if (state.sort === 'ret6mDesc') return b.ret.m6 - a.ret.m6;
@@ -550,10 +557,18 @@ function renderKpis() {
 }
 
 function renderTable(list) {
+  document.querySelectorAll('.score-sort').forEach(button => {
+    const key = button.dataset.score;
+    const asc = state.sort === key + 'Asc';
+    const desc = state.sort === key + 'Desc';
+    button.querySelector('span').textContent = asc ? '↑' : desc ? '↓' : '↕';
+    if (asc || desc) button.parentElement.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
+    else button.parentElement.removeAttribute('aria-sort');
+  });
   document.getElementById('listCount').textContent = `(${list.length}건 표시)`;
   const tbody = document.getElementById('screenerBody');
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:28px">현재 필터 조건에 일치하는 종목이 없습니다.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:center;padding:28px">현재 필터 조건에 일치하는 종목이 없습니다.</td></tr>';
     return;
   }
   tbody.innerHTML = list.map(x => {
@@ -566,8 +581,8 @@ function renderTable(list) {
             ${saBadgeHtml(x.ticker)}
           </div>
           <span class="sub">${esc(x.name)}</span>
-          <span class="sub">${esc(x.sector)}</span>
         </td>
+        <td>${esc(x.sector || "—")}</td>
         <td>${badgeHtml(x.status)}</td>
         <td style="white-space:nowrap">
           <b>${esc(x.firstDate)}</b>
@@ -796,6 +811,12 @@ function renderAll() {
 
 document.addEventListener('click', e => {
   if (e.target.closest('.sa-link')) return;
+  const scoreButton = e.target.closest('.score-sort');
+  if (scoreButton) {
+    const key = scoreButton.dataset.score;
+    state.sort = state.sort === key + 'Desc' ? key + 'Asc' : key + 'Desc';
+    saveState(); renderAll(); return;
+  }
   const nav = e.target.closest('[data-view]');
   if (nav) { state.view = nav.dataset.view; saveState(); renderAll(); return; }
 
