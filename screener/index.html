@@ -234,6 +234,10 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
 </header>
 
 <main class="wrap">
+  <div id="cloudBar" class="card" style="padding:10px 16px;margin-bottom:12px">
+    <span id="cloudStatus" role="status"></span>
+    <button id="cloudAction" class="btn" hidden></button>
+  </div>
   <div class="notice-banner">
     <div>
       <b>적용 필터 기준:</b> <code>6개월(E) · 3개월(F) · 1개월(G) · 20일(H) · 2일(K)</code> <b>5개 구간 모두 &gt; 0%</b> → <code>YES</code> (하나라도 ≤ 0%면 <code>NO</code>, 결측 시 <code>미확인</code> · 10일/5일은 참고 표시)
@@ -383,7 +387,10 @@ function saBadgeHtml(ticker, large = false) {
 }
 
 // 시트 필터 기준 그대로 평가: E(m6), F(m3), G(m1), H(d20), K(d2)
-const analysisMode = new URLSearchParams(location.search).get('view') === 'analysis' || new URLSearchParams(location.search).get('from') === 'analysis';
+const privateBoot = window.privateCandidateBoot;
+const currentView = privateBoot?.view || new URLSearchParams(location.search).get('view');
+const privateUrl = 'https://script.google.com/macros/s/AKfycbzy_Q6HGcGoFngYzL-VInrbQUKAzvoRfQPXdv9CErg8zsSZE6-vxGs3Bd_a93l4RAN3/exec';
+const analysisMode = currentView === 'analysis' || new URLSearchParams(location.search).get('from') === 'analysis';
 let pickPrefix = '';
 let picked = new Set();
 function refreshPicks() {
@@ -391,7 +398,7 @@ function refreshPicks() {
   document.getElementById('pickCount').textContent = picked.size;
 }
 window.addEventListener('storage', e => {
-  if (marketDay && (e.key === null || e.key.startsWith(candidatePrefix))) { refreshCandidates(); renderAll(); }
+  if (!privateBoot && marketDay && (e.key === null || e.key.startsWith(candidatePrefix))) { refreshCandidates(); renderAll(); }
   if (pickPrefix && (e.key === null || e.key.startsWith(pickPrefix))) {
     refreshPicks();
     renderAll();
@@ -686,7 +693,7 @@ function renderDbbSection(item) {
   `;
 }
 
-let candidateMode = new URLSearchParams(location.search).get('view') === 'candidates';
+let candidateMode = currentView === 'candidates';
 const candidatePrefix = 'discovery-investment-candidate:';
 let candidates = new Map();
 let marketDay = '';
@@ -699,6 +706,49 @@ function refreshCandidates() {
     if (record?.item?.ticker) candidates.set(record.item.ticker, record);
   }
   document.getElementById('candidateCount').textContent = candidates.size;
+}
+let cloudRevision = -1;
+let busy = false;
+const cloudStatus = document.getElementById('cloudStatus');
+const cloudAction = document.getElementById('cloudAction');
+function cloudCall(method, ...args) {
+  return new Promise((resolve,reject) => google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));
+}
+function applyRemote(snapshot) {
+  if (snapshot.revision <= cloudRevision) return;
+  cloudRevision = snapshot.revision;
+  candidates = new Map(snapshot.records.map(r => [r.item.ticker, r]));
+  document.getElementById('candidateCount').textContent = candidates.size;
+  renderAll();
+}
+async function synchronize(action, ticker, records) {
+  if (busy || !privateBoot) return;
+  busy = true;
+  try {
+    if (action) cloudStatus.textContent = '저장 중…';
+    const snapshot = action ? await cloudCall('changeCandidates',action,ticker,records) : await cloudCall('readCandidates');
+    applyRemote(snapshot);
+    cloudStatus.textContent = '개인 Google 계정 · 동기화 완료';
+    if (action === 'import') { privateBoot.records = []; cloudAction.hidden = true; }
+  } catch {
+    cloudStatus.textContent = '동기화 실패 · 연결 상태와 Google 권한을 확인하고 다시 시도하세요.';
+  } finally { busy = false; }
+}
+function openPersonal(view,ticker='') {
+  refreshCandidates();
+  if (!candidates.size) {
+    const destination = new URL(privateUrl);
+    destination.searchParams.set('view', view);
+    if (ticker) destination.searchParams.set('ticker',ticker);
+    location.assign(destination.href);
+    return;
+  }
+  const form = document.createElement('form');
+  form.method = candidates.size ? 'POST' : 'GET'; form.action = privateUrl; form.target = '_top';
+  for (const [key,value] of Object.entries(candidates.size ? {view,ticker,records:JSON.stringify([...candidates.values()])} : {view,ticker})) {
+    const input = document.createElement('input'); input.type='hidden'; input.name=key; input.value=value; form.append(input);
+  }
+  document.body.append(form); form.submit(); form.remove();
 }
 function detailItem() {
   return ITEMS.find(x => x.ticker === state.selectedTicker) || candidates.get(state.selectedTicker)?.item;
@@ -776,9 +826,9 @@ function renderDetail(item) {
   } else if (tab === 'analysis') {
     bodyHtml = `
       <div class="stat-3">
-        <div class="stat-box"><small>투자 점수 (가용배점)</small><b>${(item.invScore?.toFixed(1) ?? '—')} <span class="${wtCls(item.invAvail)}" style="font-size:13px">(${item.invAvail})</span></b></div>
-        <div class="stat-box"><small>차트 점수</small><b>${item.chartScore} <span class="muted" style="font-size:12px">${esc(item.trendLabel)}</span></b></div>
-        <div class="stat-box"><small>선정일 · 연속일</small><b>${item.streak}일 <span class="muted" style="font-size:11px">(${esc(item.firstDate.slice(5))})</span></b></div>
+        <div class="stat-box"><small>투자 점수 (가용배점)</small><b>${(item.invScore?.toFixed(1) ?? '—')} <span class="${wtCls(item.invAvail)}" style="font-size:13px">(${esc(item.invAvail)})</span></b></div>
+        <div class="stat-box"><small>차트 점수</small><b>${esc(item.chartScore)} <span class="muted" style="font-size:12px">${esc(item.trendLabel)}</span></b></div>
+        <div class="stat-box"><small>선정일 · 연속일</small><b>${esc(item.streak)}일 <span class="muted" style="font-size:11px">(${esc(item.firstDate.slice(5))})</span></b></div>
       </div>
 
       <div class="section-lbl">기업 분석 요약</div>
@@ -796,7 +846,7 @@ function renderDetail(item) {
             <div class="comp-row">
               <div><b>${esc(name)}</b><span class="sub">${esc(src)}</span></div>
               <div class="track"><div class="fill ${pts === null ? 'missing' : ''}" style="width:${pct.toFixed(1)}%"></div></div>
-              <div class="num">${pts === null ? `— / ${wt}` : `<b>${pts.toFixed(1)}</b> / ${wt}`}</div>
+              <div class="num">${pts === null ? `— / ${esc(wt)}` : `<b>${pts.toFixed(1)}</b> / ${esc(wt)}`}</div>
             </div>
           `;
         }).join('')}
@@ -806,7 +856,7 @@ function renderDetail(item) {
     bodyHtml = `
       <div class="stat-3">
         <div class="stat-box"><small>최초 선정일</small><b>${esc(item.firstDate)}</b></div>
-        <div class="stat-box"><small>현재 연속일</small><b>${item.streak}일</b></div>
+        <div class="stat-box"><small>현재 연속일</small><b>${esc(item.streak)}일</b></div>
         <div class="stat-box"><small>최초일 대비 수익</small><b class="${pctCls(item.sinceFirstPct)}">${fmtPct(item.sinceFirstPct)}</b></div>
       </div>
       <div class="section-lbl">종목 상태 전이 타임라인</div>
@@ -887,7 +937,7 @@ function switchCandidates(open) {
   if (analysisMode && !open) url.searchParams.set('view','analysis');
   if (open && analysisMode) url.searchParams.set('from','analysis');
   else url.searchParams.delete('from');
-  history.replaceState(null,'',url);
+  if (!privateBoot) history.replaceState(null,'',url);
   document.title = open ? '투자 후보 · US Discovery Screener' : analysisMode ? '분석 목록 · US Discovery Screener' : 'US Momentum Discovery & Entry Plan';
   renderAll();
 }
@@ -916,26 +966,18 @@ function renderAll() {
 }
 
 document.addEventListener('click', e => {
-  if (e.target.closest('#candidateLink')) { if (marketDay) switchCandidates(!candidateMode); return; }
+  if (e.target.closest('#candidateLink')) { if (marketDay) { if (privateBoot) switchCandidates(!candidateMode); else openPersonal('candidates'); } return; }
   if (analysisMode && e.target.closest('#analysisLink')) { e.preventDefault(); switchCandidates(false); return; }
   if (e.target.id === 'nominate' || e.target.dataset.deleteCandidate) {
     const ticker = e.target.dataset.deleteCandidate || e.target.dataset.ticker;
-    const key = candidatePrefix + ticker;
-    if (e.target.dataset.deleteCandidate || candidates.has(ticker)) { localStorage.removeItem(key); candidates.delete(ticker); }
-    else {
-      const item = ITEMS.find(x => x.ticker === ticker);
-      const record = {item, marketDay, selectedAt:new Date().toISOString()};
-      try { localStorage.setItem(key, JSON.stringify(record)); candidates.set(ticker,record); }
-      catch { alert('브라우저에 후보를 저장할 공간이 부족하거나 저장이 제한되어 있습니다.'); return; }
-    }
-    document.getElementById('candidateCount').textContent = candidates.size;
-    if (candidateMode) {
-      document.querySelector('[data-candidate-open="' + CSS.escape(ticker) + '"]')?.closest('article')?.remove();
-      if (state.selectedTicker === ticker) { state.selectedTicker = null; renderDetail(null); }
-      if (!candidates.size) renderCandidateCards();
-    } else e.target.textContent = candidates.has(ticker) ? '투자 후보 해제' : '투자 후보 선정';
+    if (!privateBoot) { openPersonal('screener',ticker); return; }
+    if (busy) { cloudStatus.textContent='동기화 중입니다. 잠시 후 다시 눌러주세요.'; return; }
+    const remove = !!e.target.dataset.deleteCandidate || candidates.has(ticker);
+    const item = ITEMS.find(x => x.ticker === ticker);
+    synchronize(remove ? 'remove' : 'add',ticker,remove ? [] : [{item,marketDay,selectedAt:new Date().toISOString()}]);
     return;
   }
+
   if (e.target.dataset.candidateOpen) {
     state.selectedTicker = e.target.dataset.candidateOpen;
     state.detailTab = 'plan'; renderDetail(detailItem());
@@ -1017,7 +1059,7 @@ document.addEventListener('change', e => {
 
 async function loadData() {
   const [latest, log] = await Promise.all(['latest','events'].map(async key => {
-    const response = await fetch('./data/screener-' + key + '.json', {cache:'no-cache'});
+    const response = await fetch((privateBoot ? 'https://shinyab-v2.github.io/screener/data/screener-' : './data/screener-') + key + '.json', {cache:'no-cache'});
     if (!response.ok) throw Error(response.status);
     return response.json();
   }));
@@ -1036,7 +1078,7 @@ async function loadData() {
     chart:e.chart_score ?? '—',streak:e.streak_days}));
   pickPrefix = STORE_KEY + ':picks:' + latest.market_data_date + ':';
   marketDay = latest.market_data_date;
-  refreshCandidates();
+  if (!privateBoot) refreshCandidates();
   refreshPicks();
   const sectors = [...new Set(ITEMS.map(x => x.sector || '미분류'))].sort();
   const select = document.getElementById('fSector');
@@ -1056,13 +1098,39 @@ async function loadData() {
     if (!sectors.includes(state.sector)) state.sector = '';
     state.selectedTicker ??= ITEMS[0]?.ticker;
   }
+  if (privateBoot?.ticker && ITEMS.some(item=>item.ticker===privateBoot.ticker)) {
+    state.view='screener'; state.selectedTicker=privateBoot.ticker;
+  }
   if (candidateMode) {
     candidateMode = false;
     switchCandidates(true);
   } else renderAll();
+  if (privateBoot) {
+    const analysisLink = document.getElementById('analysisLink');
+    if (!analysisMode) analysisLink.href = privateBoot.url + '?view=analysis';
+    document.querySelector('.hub-link').href = 'https://shinyab-v2.github.io/';
+    document.querySelector('.hub-link').target = '_top';
+    if (privateBoot.records.length) {
+      cloudAction.hidden = false;
+      cloudAction.textContent = '기존 후보 ' + privateBoot.records.length + '개 병합';
+      cloudAction.onclick = () => synchronize('import','',privateBoot.records);
+    }
+    await synchronize();
+    setInterval(() => { if (!document.hidden) synchronize(); },15000);
+    window.addEventListener('focus',() => synchronize());
+  } else {
+    cloudStatus.textContent = candidates.size ? '기존 후보와 최종 선정일을 개인 목록으로 옮길 수 있습니다.' : '개인 Google 계정으로 투자 후보를 관리하세요.';
+    const count = document.getElementById('candidateCount');
+    count.hidden = true;
+    document.getElementById('candidateLink').replaceChildren('투자 후보', count);
+    cloudAction.hidden = false; cloudAction.textContent = '내 Google 목록 열기';
+    cloudAction.onclick = () => openPersonal('candidates');
+  }
   document.getElementById('marketDate').textContent='EOD 기준일 '+latest.market_data_date;
 }
-loadData().catch(()=>document.getElementById('marketDate').textContent='데이터를 불러오지 못했습니다. 새로고침해 주세요.');
+if (!privateBoot && currentView === 'candidates') {
+  openPersonal('candidates');
+} else loadData().catch(()=>document.getElementById('marketDate').textContent='데이터를 불러오지 못했습니다. 새로고침해 주세요.');
 </script>
 </body>
 </html>
