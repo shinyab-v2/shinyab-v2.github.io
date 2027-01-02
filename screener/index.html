@@ -202,6 +202,10 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
 .analysis-link{margin-left:auto;text-decoration:none}
 .analysis-mode .notice-banner,.analysis-mode .filter-bar,.analysis-mode #kpiGrid,.analysis-mode .nav-tabs button{display:none}
 .analysis-mode .analysis-link{margin-left:0}
+.candidate-mode .notice-banner,.candidate-mode .filter-bar,.candidate-mode #kpiGrid,.candidate-mode #screenTable,.candidate-mode .nav-tabs button{display:none}
+.candidate-only{display:none}.candidate-mode .candidate-only{display:block}.candidate-mode #candidateToolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.candidate-card{padding:16px;margin-bottom:12px}.candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.candidate-head strong{font-size:21px;margin-right:8px}.candidate-body{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}.candidate-body svg{width:100%;height:auto}.detail-head{flex-wrap:wrap}.candidate-mode .detail-pane[hidden]{display:none}
+@media(max-width:740px){.candidate-body{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -222,6 +226,7 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
     <button class="nav-tab active" data-view="screener">선정 종목 스크리너</button>
     <button class="nav-tab" data-view="history">신규 · 이탈 변동 로그</button>
     <a class="nav-tab analysis-link" id="analysisLink" href="?view=analysis" target="_blank" rel="noopener">분석 목록 열기 ↗ (<span id="pickCount">0</span>)</a>
+    <a class="nav-tab" href="?view=candidates" target="_blank" rel="noopener" id="candidateLink">투자 후보 (<span id="candidateCount">0</span>)</a>
   </nav>
 </header>
 
@@ -297,8 +302,10 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
       <button class="btn primary" id="toggleAiOnly">분석 요약 있음만</button>
     </div>
 
+    <div class="candidate-only" id="candidateToolbar"><h2>투자 후보 목록</h2><label>내 최종 선정일 <select id="candidateOrder"><option value="new">최신순</option><option value="old">오래된순</option></select></label></div>
     <div class="workspace" id="workspace">
-      <div class="card">
+      <section class="candidate-only" id="candidateCards"></section>
+      <div class="card" id="screenTable">
         <div class="card-head">
           <h2><span id="listTitle">선정 기업 목록</span> <span class="muted" id="listCount"></span></h2>
           <span class="muted" style="font-size:12px">파란색 필수 구간(6M·3M·1M·20D·2D &gt; 0) · 10D·5D 참고 · 행 클릭 시 DBB 차트·투자계획 확인</span>
@@ -381,6 +388,7 @@ function refreshPicks() {
   document.getElementById('pickCount').textContent = picked.size;
 }
 window.addEventListener('storage', e => {
+  if (marketDay && (e.key === null || e.key.startsWith(candidatePrefix))) { refreshCandidates(); renderAll(); }
   if (pickPrefix && (e.key === null || e.key.startsWith(pickPrefix))) {
     refreshPicks();
     renderAll();
@@ -412,7 +420,7 @@ function loadState() {
   } catch (e) {}
 }
 function saveState() {
-  if (analysisMode) return;
+  if (analysisMode || candidateMode) return;
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
 }
 function esc(v) {
@@ -675,6 +683,49 @@ function renderDbbSection(item) {
   `;
 }
 
+const candidateMode = new URLSearchParams(location.search).get('view') === 'candidates';
+const candidatePrefix = 'discovery-investment-candidate:';
+let candidates = new Map();
+let marketDay = '';
+function refreshCandidates() {
+  candidates.clear();
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(candidatePrefix)) continue;
+    const record = JSON.parse(localStorage.getItem(key));
+    if (record?.item?.ticker) candidates.set(record.item.ticker, record);
+  }
+  document.getElementById('candidateCount').textContent = candidates.size;
+}
+function detailItem() {
+  return ITEMS.find(x => x.ticker === state.selectedTicker) || candidates.get(state.selectedTicker)?.item;
+}
+function planGrid(item) {
+  const midEntry = (item.plan.entryLow + item.plan.entryHigh) / 2;
+  if (!(midEntry > 0)) return '<p>진입 구간 미확인</p>';
+  const rr = rrRatio(item.plan);
+  return `<div class="plan-grid">
+        <div class="plan-cell entry"><small>권장 진입 구간</small><b>$${item.plan.entryLow.toFixed(2)} ~ $${item.plan.entryHigh.toFixed(2)}</b></div>
+        <div class="plan-cell stop"><small>손절 / 무효화선</small><b class="neg">$${item.plan.stop.toFixed(2)} (${fmtPct(((item.plan.stop - midEntry)/midEntry)*100)})</b></div>
+        <div class="plan-cell t1"><small>1차 목표가 (R:R ${rr.toFixed(2)})</small><b class="pos">$${item.plan.t1.toFixed(2)} (${fmtPct(((item.plan.t1 - midEntry)/midEntry)*100)})</b></div>
+        <div class="plan-cell t2"><small>2차 목표가</small><b class="pos">$${item.plan.t2.toFixed(2)} (${fmtPct(((item.plan.t2 - midEntry)/midEntry)*100)})</b></div>
+      </div>`;
+}
+function renderCandidateCards() {
+  const direction = document.getElementById('candidateOrder').value === 'old' ? 1 : -1;
+  const current = new Map(ITEMS.map(item => [item.ticker,item]));
+  const sorted = [...candidates.values()].sort((a,b) => direction * a.selectedAt.localeCompare(b.selectedAt));
+  document.getElementById('candidateCards').innerHTML = sorted.map(record => {
+    const live = current.get(record.item.ticker);
+    const item = live || record.item;
+    const date = new Date(record.selectedAt).toLocaleDateString('ko-KR');
+    return `<article class="card candidate-card"><div class="candidate-head"><div><strong>${esc(item.ticker)}</strong>${esc(item.name)}
+      <span class="sub">${esc(item.sector)} · 종가 $${item.close?.toFixed(2) ?? '—'} · EOD ${esc(live ? marketDay : record.marketDay)}</span></div>
+      <div><small>내 최종 선정일 ${esc(date)}</small> <button class="btn" data-candidate-open="${esc(item.ticker)}">상세보기</button></div></div>
+      <div class="candidate-body"><div><b class="muted">최근 45거래일 · DBB 차트</b>${item.rows.length ? buildDbbChartSvg(item).svg : '차트 데이터 부족'}</div>${planGrid(item)}</div></article>`;
+  }).join('') || '<p class="card candidate-card">투자 후보가 없습니다. 종목 상세에서 ‘투자 후보 선정’을 눌러 추가하세요.</p>';
+  renderDetail(candidates.has(state.selectedTicker) ? detailItem() : null);
+}
 function renderDetail(item) {
   const pane = document.getElementById('detailPane');
   const ws = document.getElementById('workspace');
@@ -705,13 +756,7 @@ function renderDetail(item) {
         <b>산출 근거:</b> ${esc(item.plan.basis)}<br>
         <span class="muted">현재 EOD 종가($${(item.close?.toFixed(2) ?? '—')})는 권장 진입 상단 대비 <b class="${gapPct > 2 ? 'neg' : 'pos'}">${fmtPct(gapPct)}</b> 위치입니다.</span>
       </div>
-      <div class="plan-grid">
-        <div class="plan-cell entry"><small>권장 진입 구간</small><b>$${item.plan.entryLow.toFixed(2)} ~ $${item.plan.entryHigh.toFixed(2)}</b></div>
-        <div class="plan-cell stop"><small>손절 / 무효화선</small><b class="neg">$${item.plan.stop.toFixed(2)} (${fmtPct(((item.plan.stop - midEntry)/midEntry)*100)})</b></div>
-        <div class="plan-cell t1"><small>1차 목표가 (R:R ${rr.toFixed(2)})</small><b class="pos">$${item.plan.t1.toFixed(2)} (${fmtPct(((item.plan.t1 - midEntry)/midEntry)*100)})</b></div>
-        <div class="plan-cell t2"><small>2차 목표가</small><b class="pos">$${item.plan.t2.toFixed(2)} (${fmtPct(((item.plan.t2 - midEntry)/midEntry)*100)})</b></div>
-      </div>
-
+      ${planGrid(item)}
       <div class="calc-box">
         <div class="section-lbl" style="margin-top:0">진입 수량 · 위험 시뮬레이터 (브라우저 로컬 계산)</div>
         <div class="calc-inputs">
@@ -784,6 +829,7 @@ function renderDetail(item) {
         </div>
         <div class="muted" style="font-size:12px;margin-top:2px">${esc(item.name)} · ${esc(item.sector)}</div>
       </div>
+      <button class="btn primary" id="nominate" data-ticker="${esc(item.ticker)}">${candidates.has(item.ticker) ? '투자 후보 해제' : '투자 후보 선정'}</button>
       <button class="btn" id="closeDetailBtn" aria-label="상세 닫기">닫기</button>
     </div>
     <div class="detail-subtabs">
@@ -823,6 +869,7 @@ function syncControls() {
 }
 
 function renderAll() {
+  if (candidateMode) { renderCandidateCards(); return; }
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
   document.getElementById('view-screener').hidden = state.view !== 'screener';
   document.getElementById('view-history').hidden = state.view !== 'history';
@@ -840,6 +887,23 @@ function renderAll() {
 }
 
 document.addEventListener('click', e => {
+  if (e.target.id === 'nominate') {
+    const ticker = e.target.dataset.ticker;
+    const key = candidatePrefix + ticker;
+    if (localStorage.getItem(key)) localStorage.removeItem(key);
+    else {
+      const item = ITEMS.find(x => x.ticker === ticker);
+      try { localStorage.setItem(key, JSON.stringify({item, marketDay, selectedAt:new Date().toISOString()})); }
+      catch { alert('브라우저에 후보를 저장할 공간이 부족하거나 저장이 제한되어 있습니다.'); return; }
+    }
+    refreshCandidates(); renderAll(); return;
+  }
+  if (e.target.dataset.candidateOpen) {
+    state.selectedTicker = e.target.dataset.candidateOpen;
+    state.detailTab = 'plan'; renderAll();
+    if (innerWidth < 1100) document.getElementById('detailPane').scrollIntoView();
+    return;
+  }
   if (e.target.closest('.sa-link')) return;
   if (e.target.matches('[data-pick]')) return;
   if (e.target.matches('[data-remove]')) {
@@ -885,14 +949,15 @@ document.addEventListener('click', e => {
 
 document.addEventListener('input', e => {
   if (e.target.id === 'qSearch') { state.search = e.target.value; saveState(); renderAll(); }
-  else if (e.target.id === 'budgetInput') { state.budget = Math.max(0, Number(e.target.value || 0)); saveState(); renderDetail(ITEMS.find(x => x.ticker === state.selectedTicker)); }
+  else if (e.target.id === 'budgetInput') { state.budget = Math.max(0, Number(e.target.value || 0)); saveState(); renderDetail(detailItem()); }
 });
 
 document.addEventListener('change', e => {
+  if (e.target.id === 'candidateOrder') { renderAll(); return; }
   if (e.target.dataset.layer) {
     state.dbbLayers[e.target.dataset.layer] = e.target.checked;
     saveState();
-    renderDetail(ITEMS.find(x => x.ticker === state.selectedTicker));
+    renderDetail(detailItem());
     return;
   }
   if (e.target.matches('[data-pick]')) {
@@ -932,11 +997,18 @@ async function loadData() {
   HISTORY_LOG = log.events.map(e=>({...e,prev:e.prev_status ?? '—',inv:e.inv_score==null?'—':e.inv_score+' ('+e.available_weight+')',
     chart:e.chart_score ?? '—',streak:e.streak_days}));
   pickPrefix = STORE_KEY + ':picks:' + latest.market_data_date + ':';
+  marketDay = latest.market_data_date;
+  refreshCandidates();
   refreshPicks();
   const sectors = [...new Set(ITEMS.map(x => x.sector || '미분류'))].sort();
   const select = document.getElementById('fSector');
   for (const sector of sectors) select.add(new Option(sector, sector));
-  if (analysisMode) {
+  if (candidateMode) {
+    document.body.classList.add('candidate-mode');
+    document.title = '투자 후보 · US Discovery Screener';
+    const link = document.getElementById('candidateLink');
+    link.removeAttribute('href'); link.classList.add('active');
+  } else if (analysisMode) {
     document.body.classList.add('analysis-mode');
     document.title = '분석 목록 · US Discovery Screener';
     document.getElementById('listTitle').textContent = '분석 종목 목록';
