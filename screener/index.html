@@ -204,7 +204,10 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
 .analysis-mode .analysis-link{margin-left:0}
 .candidate-mode .notice-banner,.candidate-mode .filter-bar,.candidate-mode #kpiGrid,.candidate-mode #screenTable{display:none}
 .candidate-only{display:none}.candidate-mode .candidate-only{display:block}.candidate-mode #candidateToolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
-.candidate-card{padding:16px;margin-bottom:12px}.candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.candidate-head strong{font-size:21px;margin-right:8px}.candidate-body{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}.candidate-body svg{width:100%;height:auto}.detail-head{flex-wrap:wrap}.candidate-mode .detail-pane[hidden]{display:none}
+.candidate-mode #candidateCards{display:grid;gap:14px;align-content:start}
+@media(min-width:1140px){.candidate-mode .no-detail #candidateCards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#candidateCards>p{grid-column:1/-1}
+.candidate-card{padding:16px;min-width:0}.candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.candidate-head strong{font-size:21px;margin-right:8px}.candidate-body{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}.candidate-body svg{width:100%;height:auto}.detail-head{flex-wrap:wrap}.candidate-mode .detail-pane[hidden]{display:none}
 @media(max-width:740px){.candidate-body{grid-template-columns:1fr}}
 </style>
 </head>
@@ -225,8 +228,8 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
   <nav class="nav-tabs" aria-label="화면 전환">
     <button class="nav-tab active" data-view="screener">선정 종목 스크리너</button>
     <button class="nav-tab" data-view="history">신규 · 이탈 변동 로그</button>
-    <a class="nav-tab analysis-link" id="analysisLink" href="?view=analysis" target="_blank" rel="noopener">분석 목록 열기 ↗ (<span id="pickCount">0</span>)</a>
     <button class="nav-tab" type="button" id="candidateLink">투자 후보 (<span id="candidateCount">0</span>)</button>
+    <a class="nav-tab analysis-link" id="analysisLink" href="?view=analysis" target="_blank" rel="noopener">분석 목록 열기 ↗ (<span id="pickCount">0</span>)</a>
   </nav>
 </header>
 
