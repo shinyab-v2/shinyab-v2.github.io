@@ -59,7 +59,7 @@ a:hover{text-decoration:underline}
 .notice-banner b{color:var(--blue)}
 .formula-chip{display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;background:#fff;border:1px solid #c7d7fe;font:11.5px/1.4 ui-monospace,Consolas,monospace;color:#1e3a8a}
 
-.kpi-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;text-align:left;transition:border-color .15s,transform .12s}
 .kpi:hover{border-color:var(--blue);transform:translateY(-1px)}
 .kpi.active-kpi{border-color:var(--blue);box-shadow:0 0 0 2px rgba(37,87,214,.14)}
@@ -199,6 +199,9 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
   .ret-strip{grid-template-columns:repeat(4,auto)}
 }
   .score-sort { background: transparent; color: inherit; font: inherit; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
+.analysis-link{margin-left:auto;text-decoration:none}
+.analysis-mode .notice-banner,.analysis-mode .filter-bar,.analysis-mode #kpiGrid,.analysis-mode .nav-tabs button{display:none}
+.analysis-mode .analysis-link{margin-left:0}
 </style>
 </head>
 <body>
@@ -218,6 +221,7 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
   <nav class="nav-tabs" aria-label="화면 전환">
     <button class="nav-tab active" data-view="screener">선정 종목 스크리너</button>
     <button class="nav-tab" data-view="history">신규 · 이탈 변동 로그</button>
+    <a class="nav-tab analysis-link" id="analysisLink" href="?view=analysis" target="_blank" rel="noopener">분석 목록 열기 ↗ (<span id="pickCount">0</span>)</a>
   </nav>
 </header>
 
@@ -237,6 +241,10 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
       <div class="field">
         <label for="qSearch">티커 / 종목명 / 섹터 검색</label>
         <input id="qSearch" type="search" placeholder="예: A, AER, Healthcare, 반도체...">
+      </div>
+      <div class="field">
+        <label for="fSector">섹터</label>
+        <select id="fSector"><option value="">전체 섹터</option></select>
       </div>
       <div class="field">
         <label for="fStatus">선정 상태</label>
@@ -292,13 +300,14 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
     <div class="workspace" id="workspace">
       <div class="card">
         <div class="card-head">
-          <h2>선정 기업 목록 <span class="muted" id="listCount"></span></h2>
+          <h2><span id="listTitle">선정 기업 목록</span> <span class="muted" id="listCount"></span></h2>
           <span class="muted" style="font-size:12px">파란색 필수 구간(6M·3M·1M·20D·2D &gt; 0) · 10D·5D 참고 · 행 클릭 시 DBB 차트·투자계획 확인</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
+                <th id="pickHeading">분석 선택</th>
                 <th>기업 · SA 링크</th>
                 <th>섹터</th>
                 <th>상태</th>
@@ -364,10 +373,24 @@ function saBadgeHtml(ticker, large = false) {
 }
 
 // 시트 필터 기준 그대로 평가: E(m6), F(m3), G(m1), H(d20), K(d2)
+const analysisMode = new URLSearchParams(location.search).get('view') === 'analysis';
+let pickPrefix = '';
+let picked = new Set();
+function refreshPicks() {
+  picked = new Set(ITEMS.filter(x => localStorage.getItem(pickPrefix + x.ticker) === '1').map(x => x.ticker));
+  document.getElementById('pickCount').textContent = picked.size;
+}
+window.addEventListener('storage', e => {
+  if (pickPrefix && (e.key === null || e.key.startsWith(pickPrefix))) {
+    refreshPicks();
+    renderAll();
+  }
+});
 const STORE_KEY = 'us_discovery_screener_v1';
 const state = {
   view: 'screener',
   search: '',
+  sector: '',
   status: 'ALL',
   minStreak: 0,
   minInv: 0,
@@ -389,6 +412,7 @@ function loadState() {
   } catch (e) {}
 }
 function saveState() {
+  if (analysisMode) return;
   try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
 }
 function esc(v) {
@@ -516,6 +540,8 @@ function buildDbbChartSvg(item) {
 function filteredItems() {
   const q = state.search.trim().toLowerCase();
   const list = ITEMS.filter(x => {
+    if (analysisMode) return picked.has(x.ticker);
+    if (state.sector && (x.sector || '미분류') !== state.sector) return false;
     if (state.status !== 'ALL' && x.status !== state.status) return false;
     if (x.streak < state.minStreak) return false;
     if (x.invScore < state.minInv) return false;
@@ -568,13 +594,16 @@ function renderTable(list) {
   document.getElementById('listCount').textContent = `(${list.length}건 표시)`;
   const tbody = document.getElementById('screenerBody');
   if (!list.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:center;padding:28px">현재 필터 조건에 일치하는 종목이 없습니다.</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="11" class="muted" style="text-align:center;padding:28px">${analysisMode ? '분석 목록이 비었습니다. 메인 화면에서 분석할 종목을 체크하세요.' : '현재 필터 조건에 일치하는 종목이 없습니다.'}</td></tr>`;
     return;
   }
   tbody.innerHTML = list.map(x => {
     const sel = x.ticker === state.selectedTicker ? 'selected' : '';
     return `
       <tr class="${sel}" data-ticker="${esc(x.ticker)}">
+        <td>${analysisMode
+          ? `<button class="btn" data-remove="${esc(x.ticker)}" aria-label="${esc(x.ticker)} 분석 목록에서 제거">제거</button>`
+          : `<input type="checkbox" data-pick="${esc(x.ticker)}" aria-label="${esc(x.ticker)} 분석 선택" ${picked.has(x.ticker) ? 'checked' : ''}>`}</td>
         <td>
           <div class="ticker-line">
             <strong>${esc(x.ticker)}</strong>
@@ -784,6 +813,7 @@ function renderHistoryView() {
 
 function syncControls() {
   document.getElementById('qSearch').value = state.search;
+  document.getElementById('fSector').value = state.sector;
   document.getElementById('fStatus').value = state.status;
   document.getElementById('fStreak').value = String(state.minStreak);
   document.getElementById('fInv').value = String(state.minInv);
@@ -802,7 +832,7 @@ function renderAll() {
     renderKpis();
     const list = filteredItems();
     renderTable(list);
-    const activeItem = list.find(x => x.ticker === state.selectedTicker) || ITEMS.find(x => x.ticker === state.selectedTicker) || null;
+    const activeItem = list.find(x => x.ticker === state.selectedTicker) || (analysisMode ? null : ITEMS.find(x => x.ticker === state.selectedTicker)) || null;
     renderDetail(activeItem);
   } else if (state.view === 'history') {
     renderHistoryView();
@@ -811,6 +841,14 @@ function renderAll() {
 
 document.addEventListener('click', e => {
   if (e.target.closest('.sa-link')) return;
+  if (e.target.matches('[data-pick]')) return;
+  if (e.target.matches('[data-remove]')) {
+    localStorage.removeItem(pickPrefix + e.target.dataset.remove);
+    refreshPicks();
+    if (state.selectedTicker === e.target.dataset.remove) state.selectedTicker = filteredItems()[0]?.ticker;
+    renderAll();
+    return;
+  }
   const scoreButton = e.target.closest('.score-sort');
   if (scoreButton) {
     const key = scoreButton.dataset.score;
@@ -839,7 +877,7 @@ document.addEventListener('click', e => {
   if (e.target.id === 'closeDetailBtn') { state.selectedTicker = null; saveState(); renderAll(); return; }
   if (e.target.id === 'toggleAiOnly') { state.aiOnly = !state.aiOnly; saveState(); renderAll(); return; }
   if (e.target.id === 'resetPrefBtn') {
-    Object.assign(state, { view:'screener', search:'', status:'ALL', minStreak:0, minInv:0, minChart:0, sort:'priority', aiOnly:false, selectedTicker:null, detailTab:'plan', budget:3000, dbbLayers:{ ma20:true, ma30:true, band1:true, band2:true, levels:true } });
+    Object.assign(state, { view:'screener', search:'', sector:'', status:'ALL', minStreak:0, minInv:0, minChart:0, sort:'priority', aiOnly:false, selectedTicker:null, detailTab:'plan', budget:3000, dbbLayers:{ ma20:true, ma30:true, band1:true, band2:true, levels:true } });
     try { localStorage.removeItem(STORE_KEY); } catch (err) {}
     renderAll();
   }
@@ -857,7 +895,15 @@ document.addEventListener('change', e => {
     renderDetail(ITEMS.find(x => x.ticker === state.selectedTicker));
     return;
   }
-  if (e.target.id === 'fStatus') state.status = e.target.value;
+  if (e.target.matches('[data-pick]')) {
+    const key = pickPrefix + e.target.dataset.pick;
+    if (e.target.checked) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+    refreshPicks();
+    return;
+  }
+  if (e.target.id === 'fSector') state.sector = e.target.value;
+  else if (e.target.id === 'fStatus') state.status = e.target.value;
   else if (e.target.id === 'fStreak') state.minStreak = Number(e.target.value);
   else if (e.target.id === 'fInv') state.minInv = Number(e.target.value);
   else if (e.target.id === 'fChart') state.minChart = Number(e.target.value);
@@ -885,8 +931,25 @@ async function loadData() {
   });
   HISTORY_LOG = log.events.map(e=>({...e,prev:e.prev_status ?? '—',inv:e.inv_score==null?'—':e.inv_score+' ('+e.available_weight+')',
     chart:e.chart_score ?? '—',streak:e.streak_days}));
-  loadState();
-  state.selectedTicker ??= ITEMS[0]?.ticker;
+  pickPrefix = STORE_KEY + ':picks:' + latest.market_data_date + ':';
+  refreshPicks();
+  const sectors = [...new Set(ITEMS.map(x => x.sector || '미분류'))].sort();
+  const select = document.getElementById('fSector');
+  for (const sector of sectors) select.add(new Option(sector, sector));
+  if (analysisMode) {
+    document.body.classList.add('analysis-mode');
+    document.title = '분석 목록 · US Discovery Screener';
+    document.getElementById('listTitle').textContent = '분석 종목 목록';
+    document.getElementById('pickHeading').textContent = '목록 관리';
+    const link = document.getElementById('analysisLink');
+    link.replaceChildren('분석 목록 (', document.getElementById('pickCount'), ')');
+    link.removeAttribute('href');
+    state.selectedTicker = filteredItems()[0]?.ticker;
+  } else {
+    loadState();
+    if (!sectors.includes(state.sector)) state.sector = '';
+    state.selectedTicker ??= ITEMS[0]?.ticker;
+  }
   renderAll();
   document.getElementById('marketDate').textContent='EOD 기준일 '+latest.market_data_date;
 }
