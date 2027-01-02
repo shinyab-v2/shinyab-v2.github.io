@@ -724,7 +724,7 @@ function renderCandidateCards() {
     const date = new Date(record.selectedAt).toLocaleDateString('ko-KR');
     return `<article class="card candidate-card"><div class="candidate-head"><div><strong>${esc(item.ticker)}</strong>${esc(item.name)}
       <span class="sub">${esc(item.sector)} · 종가 $${item.close?.toFixed(2) ?? '—'} · EOD ${esc(live ? marketDay : record.marketDay)}</span></div>
-      <div><small>내 최종 선정일 ${esc(date)}</small> <button class="btn" data-candidate-open="${esc(item.ticker)}">상세보기</button></div></div>
+      <div><small>내 최종 선정일 ${esc(date)}</small> <button class="btn" data-candidate-open="${esc(item.ticker)}">상세보기</button> <button class="btn" data-delete-candidate="${esc(item.ticker)}" aria-label="${esc(item.ticker)} 투자 후보 삭제">삭제</button></div></div>
       <div class="candidate-body"><div><b class="muted">최근 45거래일 · DBB 차트</b>${item.rows.length ? buildDbbChartSvg(item).svg : '차트 데이터 부족'}</div>${planGrid(item)}</div></article>`;
   }).join('') || '<p class="card candidate-card">투자 후보가 없습니다. 종목 상세에서 ‘투자 후보 선정’을 눌러 추가하세요.</p>';
   renderDetail(candidates.has(state.selectedTicker) ? detailItem() : null);
@@ -918,10 +918,10 @@ function renderAll() {
 document.addEventListener('click', e => {
   if (e.target.closest('#candidateLink')) { if (marketDay) switchCandidates(!candidateMode); return; }
   if (analysisMode && e.target.closest('#analysisLink')) { e.preventDefault(); switchCandidates(false); return; }
-  if (e.target.id === 'nominate') {
-    const ticker = e.target.dataset.ticker;
+  if (e.target.id === 'nominate' || e.target.dataset.deleteCandidate) {
+    const ticker = e.target.dataset.deleteCandidate || e.target.dataset.ticker;
     const key = candidatePrefix + ticker;
-    if (candidates.has(ticker)) { localStorage.removeItem(key); candidates.delete(ticker); }
+    if (e.target.dataset.deleteCandidate || candidates.has(ticker)) { localStorage.removeItem(key); candidates.delete(ticker); }
     else {
       const item = ITEMS.find(x => x.ticker === ticker);
       const record = {item, marketDay, selectedAt:new Date().toISOString()};
@@ -931,8 +931,8 @@ document.addEventListener('click', e => {
     document.getElementById('candidateCount').textContent = candidates.size;
     if (candidateMode) {
       document.querySelector('[data-candidate-open="' + CSS.escape(ticker) + '"]')?.closest('article')?.remove();
-      state.selectedTicker = null;
-      if (candidates.size) renderDetail(null); else renderCandidateCards();
+      if (state.selectedTicker === ticker) { state.selectedTicker = null; renderDetail(null); }
+      if (!candidates.size) renderCandidateCards();
     } else e.target.textContent = candidates.has(ticker) ? '투자 후보 해제' : '투자 후보 선정';
     return;
   }
