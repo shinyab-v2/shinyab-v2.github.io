@@ -1,0 +1,7 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>투자 후보 이관</title><style>body{max-width:600px;margin:8vh auto;padding:16px;font:16px/1.6 system-ui}button{padding:10px 16px}</style><h1>투자 후보 이관</h1><p id="count"></p><ul id="list"></ul><form id="transfer" method="post" action="https://script.google.com/macros/s/AKfycbzy_Q6HGcGoFngYzL-VInrbQUKAzvoRfQPXdv9CErg8zsSZE6-vxGs3Bd_a93l4RAN3/exec"><input type="hidden" name="records"><input type="hidden" name="view" value="candidates"><button disabled>개인 목록에서 병합하기</button></form><script>
+const records=Object.keys(localStorage).filter(key=>key.startsWith('discovery-investment-candidate:')).map(key=>JSON.parse(localStorage.getItem(key)));
+document.querySelector('#count').textContent=records.length?'이 브라우저에 저장된 후보 '+records.length+'개입니다. 개인 목록에서 기존 선정일과 함께 병합하세요.':'이 브라우저에는 저장된 후보가 없습니다. 기존 후보를 선정한 기기와 브라우저에서 열어주세요.';
+for(const r of records){const li=document.createElement('li');li.textContent=r.item.ticker+' · '+new Date(r.selectedAt).toLocaleDateString('ko-KR');document.querySelector('#list').append(li)}
+document.querySelector('[name=records]').value=JSON.stringify(records);
+document.querySelector('button').disabled=!records.length;
+</script></html>
