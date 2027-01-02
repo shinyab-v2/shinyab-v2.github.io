@@ -200,9 +200,9 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
 }
   .score-sort { background: transparent; color: inherit; font: inherit; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
 .analysis-link{margin-left:auto;text-decoration:none}
-.analysis-mode .notice-banner,.analysis-mode .filter-bar,.analysis-mode #kpiGrid,.analysis-mode .nav-tabs button{display:none}
+.analysis-mode .notice-banner,.analysis-mode .filter-bar,.analysis-mode #kpiGrid,.analysis-mode .nav-tabs [data-view]{display:none}
 .analysis-mode .analysis-link{margin-left:0}
-.candidate-mode .notice-banner,.candidate-mode .filter-bar,.candidate-mode #kpiGrid,.candidate-mode #screenTable,.candidate-mode .nav-tabs button{display:none}
+.candidate-mode .notice-banner,.candidate-mode .filter-bar,.candidate-mode #kpiGrid,.candidate-mode #screenTable{display:none}
 .candidate-only{display:none}.candidate-mode .candidate-only{display:block}.candidate-mode #candidateToolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
 .candidate-card{padding:16px;margin-bottom:12px}.candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.candidate-head strong{font-size:21px;margin-right:8px}.candidate-body{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px}.candidate-body svg{width:100%;height:auto}.detail-head{flex-wrap:wrap}.candidate-mode .detail-pane[hidden]{display:none}
 @media(max-width:740px){.candidate-body{grid-template-columns:1fr}}
@@ -226,7 +226,7 @@ pre{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:10px;ov
     <button class="nav-tab active" data-view="screener">선정 종목 스크리너</button>
     <button class="nav-tab" data-view="history">신규 · 이탈 변동 로그</button>
     <a class="nav-tab analysis-link" id="analysisLink" href="?view=analysis" target="_blank" rel="noopener">분석 목록 열기 ↗ (<span id="pickCount">0</span>)</a>
-    <a class="nav-tab" href="?view=candidates" target="_blank" rel="noopener" id="candidateLink">투자 후보 (<span id="candidateCount">0</span>)</a>
+    <button class="nav-tab" type="button" id="candidateLink">투자 후보 (<span id="candidateCount">0</span>)</button>
   </nav>
 </header>
 
@@ -380,7 +380,7 @@ function saBadgeHtml(ticker, large = false) {
 }
 
 // 시트 필터 기준 그대로 평가: E(m6), F(m3), G(m1), H(d20), K(d2)
-const analysisMode = new URLSearchParams(location.search).get('view') === 'analysis';
+const analysisMode = new URLSearchParams(location.search).get('view') === 'analysis' || new URLSearchParams(location.search).get('from') === 'analysis';
 let pickPrefix = '';
 let picked = new Set();
 function refreshPicks() {
@@ -683,7 +683,7 @@ function renderDbbSection(item) {
   `;
 }
 
-const candidateMode = new URLSearchParams(location.search).get('view') === 'candidates';
+let candidateMode = new URLSearchParams(location.search).get('view') === 'candidates';
 const candidatePrefix = 'discovery-investment-candidate:';
 let candidates = new Map();
 let marketDay = '';
@@ -868,8 +868,34 @@ function syncControls() {
   document.getElementById('toggleAiOnly').classList.toggle('primary', state.aiOnly);
 }
 
+let previousDetail;
+function switchCandidates(open) {
+  if (open === candidateMode) return;
+  candidateMode = open;
+  if (open) {
+    previousDetail = {selectedTicker:state.selectedTicker, detailTab:state.detailTab};
+    state.selectedTicker = null;
+    state.detailTab = 'plan';
+  } else Object.assign(state, previousDetail);
+  document.body.classList.toggle('candidate-mode', open);
+  const url = new URL(location.href);
+  if (open) url.searchParams.set('view', 'candidates');
+  else url.searchParams.delete('view');
+  if (analysisMode && !open) url.searchParams.set('view','analysis');
+  if (open && analysisMode) url.searchParams.set('from','analysis');
+  else url.searchParams.delete('from');
+  history.replaceState(null,'',url);
+  document.title = open ? '투자 후보 · US Discovery Screener' : analysisMode ? '분석 목록 · US Discovery Screener' : 'US Momentum Discovery & Entry Plan';
+  renderAll();
+}
 function renderAll() {
-  if (candidateMode) { renderCandidateCards(); return; }
+  document.getElementById('candidateLink').setAttribute('aria-pressed', String(candidateMode));
+  if (candidateMode) {
+    document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.id === 'candidateLink'));
+    document.getElementById('view-screener').hidden = false;
+    document.getElementById('view-history').hidden = true;
+    renderCandidateCards(); return;
+  }
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
   document.getElementById('view-screener').hidden = state.view !== 'screener';
   document.getElementById('view-history').hidden = state.view !== 'history';
@@ -887,20 +913,29 @@ function renderAll() {
 }
 
 document.addEventListener('click', e => {
+  if (e.target.closest('#candidateLink')) { if (marketDay) switchCandidates(!candidateMode); return; }
+  if (analysisMode && e.target.closest('#analysisLink')) { e.preventDefault(); switchCandidates(false); return; }
   if (e.target.id === 'nominate') {
     const ticker = e.target.dataset.ticker;
     const key = candidatePrefix + ticker;
-    if (localStorage.getItem(key)) localStorage.removeItem(key);
+    if (candidates.has(ticker)) { localStorage.removeItem(key); candidates.delete(ticker); }
     else {
       const item = ITEMS.find(x => x.ticker === ticker);
-      try { localStorage.setItem(key, JSON.stringify({item, marketDay, selectedAt:new Date().toISOString()})); }
+      const record = {item, marketDay, selectedAt:new Date().toISOString()};
+      try { localStorage.setItem(key, JSON.stringify(record)); candidates.set(ticker,record); }
       catch { alert('브라우저에 후보를 저장할 공간이 부족하거나 저장이 제한되어 있습니다.'); return; }
     }
-    refreshCandidates(); renderAll(); return;
+    document.getElementById('candidateCount').textContent = candidates.size;
+    if (candidateMode) {
+      document.querySelector('[data-candidate-open="' + CSS.escape(ticker) + '"]')?.closest('article')?.remove();
+      state.selectedTicker = null;
+      if (candidates.size) renderDetail(null); else renderCandidateCards();
+    } else e.target.textContent = candidates.has(ticker) ? '투자 후보 해제' : '투자 후보 선정';
+    return;
   }
   if (e.target.dataset.candidateOpen) {
     state.selectedTicker = e.target.dataset.candidateOpen;
-    state.detailTab = 'plan'; renderAll();
+    state.detailTab = 'plan'; renderDetail(detailItem());
     if (innerWidth < 1100) document.getElementById('detailPane').scrollIntoView();
     return;
   }
@@ -920,7 +955,7 @@ document.addEventListener('click', e => {
     saveState(); renderAll(); return;
   }
   const nav = e.target.closest('[data-view]');
-  if (nav) { state.view = nav.dataset.view; saveState(); renderAll(); return; }
+  if (nav) { if (candidateMode) switchCandidates(false); state.view = nav.dataset.view; saveState(); renderAll(); return; }
 
   const kpi = e.target.closest('[data-kpi]');
   if (kpi && !kpi.disabled) {
@@ -1003,26 +1038,25 @@ async function loadData() {
   const sectors = [...new Set(ITEMS.map(x => x.sector || '미분류'))].sort();
   const select = document.getElementById('fSector');
   for (const sector of sectors) select.add(new Option(sector, sector));
-  if (candidateMode) {
-    document.body.classList.add('candidate-mode');
-    document.title = '투자 후보 · US Discovery Screener';
-    const link = document.getElementById('candidateLink');
-    link.removeAttribute('href'); link.classList.add('active');
-  } else if (analysisMode) {
+  if (analysisMode) {
     document.body.classList.add('analysis-mode');
     document.title = '분석 목록 · US Discovery Screener';
     document.getElementById('listTitle').textContent = '분석 종목 목록';
     document.getElementById('pickHeading').textContent = '목록 관리';
     const link = document.getElementById('analysisLink');
     link.replaceChildren('분석 목록 (', document.getElementById('pickCount'), ')');
-    link.removeAttribute('href');
+    link.href = '?view=analysis';
+    link.removeAttribute('target');
     state.selectedTicker = filteredItems()[0]?.ticker;
   } else {
     loadState();
     if (!sectors.includes(state.sector)) state.sector = '';
     state.selectedTicker ??= ITEMS[0]?.ticker;
   }
-  renderAll();
+  if (candidateMode) {
+    candidateMode = false;
+    switchCandidates(true);
+  } else renderAll();
   document.getElementById('marketDate').textContent='EOD 기준일 '+latest.market_data_date;
 }
 loadData().catch(()=>document.getElementById('marketDate').textContent='데이터를 불러오지 못했습니다. 새로고침해 주세요.');
